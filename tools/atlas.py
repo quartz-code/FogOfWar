@@ -8,7 +8,7 @@ from scipy.spatial import Delaunay
 cv.setNumThreads(3)
 r.seed(1944)
 rng = np.random.default_rng(44)
-data = json.loads((root / "public/region.json").read_text())
+data = json.loads((root / "region.json").read_text())
 N = 8192
 k = N / 680
 S = 4096
