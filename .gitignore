@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.venv/
+.env
+*.db*
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.hgt.gz
+*.log
