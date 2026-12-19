@@ -4,3 +4,4 @@
 3. Основа 468585f отклонена, сохранена вместе с незавершённым UI в 332dbda. На момент остановки работающего приложения не было. Debian 13, квота 2 CPU, 8 GiB, 6.7 GiB свободно, без GPU. Blender 4.3.2 headless проверен, standalone URL 403, GDAL 3.10, QGIS 3.40. Установлены Rasterio, GeoPandas, Shapely, PyProj. Переход на MapLibre.
 4. GIS, GeoJSON, маски GeoTIFF, привязка UTM 34N, Blender Python и исходники материалов в map-production. Debian Blender без OIDN, денойз отключён.
 5. Реализованы FastAPI, миграция, PostgreSQL/SQLite, сессии, раздельные версии мира, проверка Telegram, фильтрация объектов и файлов, отметки и WS. Проверка интеграции впереди.
+6. Три итерации рендера 52.50, 92.95, 120.91 с. Снимки в docs/screens, финальный участок 2048 px. Локальный файл map-production/render/Serock.blend с упакованными текстурами.

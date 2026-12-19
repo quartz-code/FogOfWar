@@ -69,10 +69,26 @@ for i,(p,t) in enumerate([([(-555,-261),(-298,-217),(-192,-23),(-555,67)],.32),(
  cols=np.float32([[150,113,77],[184,152,89],[111,101,71],[156,143,82],[112,83,60],[174,139,92]])
  mix(gaussian_filter(mask,3),cols[rng.integers(0,6,66)[bands]]+(np.sin(s*3.1)*8+np.cos(s*.94)*6)[:,:,None])
  field+=mask
+# Yard approaches and parcel boundaries
+hedge=np.zeros_like(dist)
+for k,(u,v,t) in enumerate(lots):
+ a=int(1100-2*v);b=int(1100+2*u)
+ rr,cc=np.where(dist==1)
+ ii=np.argmin((rr-a)**2+(cc-b)**2)
+ cv.polylines(hedge,[np.int32([[b,a],[(b+cc[ii])/2+7,(a+rr[ii])/2-5],[cc[ii],rr[ii]]])],False,1,5)
+ poly=np.int32(cv.boxPoints(((b,a),(76+k%4*11,102),-t)))
+ cv.polylines(hedge,[poly],True,2,2)
+ cv.polylines(hedge,[poly[:2]],False,3,7)
+paths=cv.distanceTransform(np.uint8(hedge!=1),cv.DIST_L2,3)
+margin=cv.distanceTransform(np.uint8(hedge<2),cv.DIST_L2,3)
+tree*=1-gaussian_filter(field,9)*.95
+tree=np.maximum(tree,np.clip((13-margin)/14+noise(47)*.34,0,.66)*((rd>6)&(bd>8)&(paths>6)&(margin<18)))
+mix(np.clip(1-margin/7,0,1),[89,86,42])
 mix(np.minimum(1,tree*1.6),[79,75,43])
 mix(np.clip(1-bd/25,0,1),[161,132,91])
 mix(np.clip(1-d/12,0,1),[173,151,110])
 mix(np.clip(1-d/4,0,1),[102,94,69])
+mix(np.clip(1-paths/3,0,1),[192,164,119])
 edge=noise(347)*.19+noise(80)*.32
 mix(np.clip((4-rd+edge)*.6,0,1),[184,153,113])
 mix(np.exp(-((rd-.86+edge*.18)/.47)**2),[112,89,61])
@@ -82,7 +98,7 @@ for i,id in enumerate(['aerial_grass_rock','aerial_ground_rock','forest_ground_0
  ground+=((detail-tex.mean())*.68*[1-tree,np.maximum(field,rd<4),tree][i])[:,:,None]
 ground+=(noise(9)*6+noise(64)*6+noise(431)*7+noise(1511)*7)[:,:,None]
 cv.imwrite('render/land.png',np.uint8(np.clip(ground,0,255))[:,:,::-1])
-water=np.clip(-d/28+noise(30)*.065,0,1)
+water=np.clip(-d/28+noise(30)*.09+noise(8)*.16,0,1)
 cv.imwrite('render/river.png',np.uint8([109,124,104]+water[:,:,None]*[-64,-50,-32]+noise(460)[:,:,None]*3)[:,:,::-1])
 np.savez('render/site.npz',height=h[::4,::4],trees=tree[::3,::3],houses=houses)
 from rasterio.transform import from_origin
