@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "description": "",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": ".venv/bin/python -m pytest -q",
     "dev": "vite",
-    "build": "tsc --noEmit && vite build"
+    "build": "tsc --noEmit && vite build && cp node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs node_modules/maplibre-gl/dist/maplibre-gl-shared.mjs dist/assets/"
   },
   "author": "Quartz Studio",
   "license": "UNLICENSED",
@@ -13,11 +13,9 @@
   "dependencies": {
     "@fontsource/ibm-plex-sans": "^5.3.1",
     "@fontsource/pt-serif": "^5.3.1",
-    "@turf/circle": "^7.5.1",
     "@twa-dev/sdk": "^8.0.2",
     "lucide-react": "^1.94.0",
     "maplibre-gl": "^6.23.0",
-    "ol": "^10.11.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "suncalc": "^1.9.0"

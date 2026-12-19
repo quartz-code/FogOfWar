@@ -94,6 +94,12 @@ def marks(d, u, admin):
     ]
 
 
+@app.get('/api/signed')
+def signed(req: Request):
+    try:
+        with db() as (c,d):return bool(user(req,c,d))
+    except HTTPException:return False
+
 @app.get("/api/state")
 def state(req: Request, edit: bool = False, preview: str = ""):
     with db() as (c, d):

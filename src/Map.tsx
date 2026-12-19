@@ -1,13 +1,10 @@
 import {useEffect,useRef,useState} from 'react'
-import Map from 'ol/Map'
-import View from 'ol/View'
-import TileLayer from 'ol/layer/Tile'
-import XYZ from 'ol/source/XYZ'
-import TileGrid from 'ol/tilegrid/TileGrid'
-import Projection from 'ol/proj/Projection'
+import {Map} from 'maplibre-gl'
+import 'maplibre-gl/dist/maplibre-gl.css'
+import site from '../site.json'
 import {Crosshair,Minus,Plus,Flag,Church,Tent,House,MapPin,Anchor,Hospital,Shield,Star,Trees,Castle,Skull,HelpCircle,Binoculars,Landmark,TrainFront,Waves,Warehouse,EyeOff} from 'lucide-react'
-import {span,xy,geo,center,distance,type Item,type Point,type Settings,type World} from './model'
-import 'ol/ol.css'
+import {center,distance,type Item,type Point,type Settings,type World} from './model'
+
 export const icons={pin:MapPin,flag:Flag,church:Church,camp:Tent,house:House,anchor:Anchor,med:Hospital,shield:Shield,star:Star,forest:Trees,fort:Castle,danger:Skull,unknown:HelpCircle,watch:Binoculars,city:Landmark,rail:TrainFront,river:Waves,store:Warehouse}
 export function Sign({name}:{name:string}){
  const I=icons[name as keyof typeof icons]||MapPin
@@ -15,17 +12,8 @@ export function Sign({name}:{name:string}){
 }
 export function Btn({name,action,children,active=false,disabled=false}:{name:string,action:()=>void,children:React.ReactNode,active?:boolean,disabled?:boolean}){
 return <button title={name} aria-label={name} onClick={action} disabled={disabled} className={active?'active':''}>{children}</button>}
-const extent=[0,0,span,span]
-const projection=new Projection({code:'FOG',units:'m',extent})
-const resolutions=[0,1,2,3,4].map(z=>span/(512*2**z))
-const startZoom=()=>innerWidth<700?2.08:Math.max(2.15,Math.log2(innerWidth/610))
-export function go(map:Map|undefined,p=center,zoom=startZoom(),side=false){
- if(!map)return
- const v=map.getView()
- const offset=side&&innerWidth>700? -175*resolutions[0]/2**zoom:0
- v.animate({center:[p[0]+offset,p[1]],zoom,rotation:0,duration:450})
-}
-export type Props={world:World,items:Item[],settings:Settings,choose:(i:Item)=>void,tap:(p:Point)=>void,mode:string,line:Point[],selected?:Item,ready:(m:Map)=>void,children?:React.ReactNode,trace?:(points:Point[])=>void}
+export function go(m:Map|undefined,p=center){m?.easeTo({center:p,zoom:p===center?15.25:16.55,bearing:0})}
+type Props={world:World,items:Item[],settings:Settings,choose:(i:Item)=>void,tap:(p:Point)=>void,mode:string,line:Point[],selected?:Item,ready:(m:Map)=>void,children?:React.ReactNode,trace?:(points:Point[])=>void,ping?:Point,move:(p:Point,i:Item)=>void}
 export function Atlas(props:Props){
 const base=useRef<HTMLDivElement>(null)
 const [map,setMap]=useState<Map>()
@@ -34,50 +22,66 @@ const current=useRef(props)
 current.current=props
 useEffect(()=>{
  const saved=JSON.parse(localStorage.camera||'null')
- const view=new View({projection,center:saved?.center||center,zoom:saved?.zoom??startZoom(),rotation:saved?.rotation||0,extent,maxResolution:resolutions[0],maxZoom:4.15,showFullExtent:false,smoothExtentConstraint:false})
- const m=new Map({target:base.current!,controls:[],view,pixelRatio:Math.min(devicePixelRatio,1.8),layers:[new TileLayer({source:new XYZ({projection,tileGrid:new TileGrid({extent,resolutions,tileSize:512}),url:'/atlas/{z}/{x}/{y}.webp',wrapX:false,transition:240})})]})
- m.on('postrender',()=>setFrame(i=>i+1))
- m.on('moveend',()=>{localStorage.camera=JSON.stringify({center:view.getCenter(),zoom:view.getZoom(),rotation:view.getRotation()})})
- m.on('singleclick',e=>current.current.tap(e.coordinate as Point))
- m.renderSync()
+ const m=new Map({container:base.current!,center,zoom:15.25,...saved,maxBounds:site.bounds as [Point,Point],maxZoom:17,minZoom:14,maxPitch:0,attributionControl:false,style:{version:8,sources:{land:{type:'raster',tiles:[location.origin+'/tiles/{z}/{x}/{y}.webp'],tileSize:512,minzoom:14,maxzoom:17},height:{type:'raster-dem',encoding:'mapbox',tiles:[location.origin+'/height/{z}/{x}/{y}.png'],tileSize:256,minzoom:15,maxzoom:15}},layers:[{id:'terrain',type:'raster',source:'land',paint:{'raster-fade-duration':160}},{id:'ridges',type:'hillshade',source:'height',paint:{'hillshade-illumination-anchor':'map','hillshade-exaggeration':.15}}]}})
+ m.on('move',()=>setFrame(i=>i+1))
+ m.on('moveend',()=>{localStorage.camera=JSON.stringify({center:m.getCenter(),zoom:m.getZoom(),bearing:m.getBearing()})})
+ m.on('click',e=>current.current.tap(e.lngLat.toArray() as Point))
  setMap(m);current.current.ready(m)
- return ()=>m.setTarget(undefined)
+ return ()=>{m.remove()}
 },[])
-const {items,settings,mode,line,selected,choose}=props
-const v=map?.getView()
-const res=v?.getResolution()||20
-const z=v?.getZoom()||0
-const pixel=(p:Point)=>map?.getPixelFromCoordinate(p)||[-500,-500]
+const {items,settings,mode,line,selected,choose,world}=props
+const res=47700/2**(map?.getZoom()||15)
+const pixel=(p:Point)=>map?[map.project(p).x,map.project(p).y]:[-500,-500]
 const pos=(p:Point)=>{const [left,top]=pixel(p);return {left,top}}
-const coords=geo((v?.getCenter()||center) as Point)
-const step=[50,100,200,500,1000,2000,5000].filter(d=>d/res<118).pop()||100
-const show=(i:Item)=>!settings.hidden.includes(i.layer)&& (selected?.id===i.id|| (i.rank===undefined?z>1.45:z>=[3.06,2.24,1.23,0][i.rank]))
-const delta=(a:number)=>v?.animate({zoom:z+a,duration:270})
-const rotation=v?.getRotation()||0
+const coords=map?.getCenter().toArray()||center
+const step=[10,20,50,100,200,500].filter(d=>d/res<110).pop()||10
+const rotation=-(map?.getBearing()||0)
 const [trace,setTrace]=useState<Point[]>([])
+const fog=useRef<HTMLCanvasElement>(null)
+useEffect(()=>{
+const c=fog.current
+if(!c||!map)return
+c.width=innerWidth;c.height=innerHeight
+const ctx=c.getContext('2d')!
+ctx.fillStyle='#192124'
+if(world.shade)ctx.fillRect(0,0,c.width,c.height)
+for(const s of world.strokes){
+ ctx.globalCompositeOperation=s.hide?'source-over':'destination-out'
+ ctx.lineWidth=s.radius*2/res;ctx.lineJoin=ctx.lineCap='round';ctx.strokeStyle='#192124'
+ ctx.beginPath()
+ s.points.forEach((p,i)=>{const [x,y]=pixel(p);ctx.lineTo(x,y);if(!i)ctx.lineTo(x+.1,y)})
+ if(s.closed)ctx.fill();else ctx.stroke()
+}
+},[world,frame,map])
+const visible=items.filter(i=>!settings.hidden.includes(i.layer))
+const point=(e:React.PointerEvent)=>map!.unproject([e.clientX,e.clientY]).toArray() as Point
+const occupied:number[][]=[]
 return <>
 <div id="base" ref={base} className={mode?'drawing':''}/>
 {props.children}
-<svg className="overlay shapes">
-{items.filter(show).map(i=>{
+<svg className="overlay">
+{visible.map(i=>{
  const [cx,cy]=pixel(i.points[0])
  const attr={stroke:i.color,strokeWidth:3,opacity:i.opacity,fill:i.kind==='line'?'none':i.color,fillOpacity:.27,onClick:()=>!mode&&choose(i),style:{pointerEvents:mode?'none':'visiblePainted',cursor:'pointer'} as const}
- return i.kind==='circle'?<circle key={i.id} cx={cx} cy={cy} r={i.radius/res} {...attr}/>:i.kind!=='point'?<polyline key={i.id} points={[...i.points,...(i.kind==='polygon'?[i.points[0]]:[])].map(pixel).join(' ')} {...attr}/>:null})}
-<polyline points={[...line,...trace].map(pixel).join(' ')} fill="none" stroke="#812e20" strokeDasharray="7 4" strokeWidth="3"/>
+ return i.kind==='circle'?<circle key={i.id} cx={cx} cy={cy} r={i.radius/res} {...attr}/>:i.kind==='image'?<image key={i.id} {...attr} x={cx-i.radius/res} y={cy-i.radius/res} width={i.radius*2/res} height={i.radius*2/res} transform={'rotate('+((i.angle||0)+rotation)+' '+cx+' '+cy+')'} href={i.images?.[0]}/>:i.kind!=='point'?<polyline key={i.id} points={[...i.points,...(i.kind==='polygon'?[i.points[0]]:[])].map(pixel).join(' ')} {...attr}/>:null})}
+<polyline points={[...line,...trace].map(pixel).join(' ')} fill="none" stroke="#ffe2a6" strokeDasharray="7 4" strokeWidth="3"/>
 {line.map((p,i)=><circle key={i} cx={pixel(p)[0]} cy={pixel(p)[1]} r="5" stroke="#702717" strokeWidth="2" fill="#fff3cf"/>)}
 </svg>
-{!settings.hidden.includes('Реки')&&z>1.3&&[[365,279,94,'Нарев'],[273,470,21,'Нарев'],[473,317,-5,'Буг']].map(([x,y,a,s])=><i key={x} className="river" style={{...pos(xy([+x,+y])),transform:'translate(-50%,-50%) rotate('+(+a+rotation*180/Math.PI)+'deg)',fontSize:(z+13)*settings.text/100}}>{s}</i>)}
+{world.fog&&<canvas ref={fog} className="overlay fog"/>}
 <div className={'overlay names '+(mode?'pass':'')} style={{fontSize:settings.text+'%'}}>
-{items.filter(show).map(i=>{
- const [x,y]=pixel(i.points[0]);if(x< -140||y< -80||x>innerWidth+140||y>innerHeight+80)return null
- const place=i.rank!==undefined
- return <button key={i.id} className={'symbol '+(place?'town r'+i.rank:'poi')+(selected?.id===i.id?' selected':'')} style={{left:x,top:y}} onClick={()=>choose(i)} title={i.name}>
- {place?<><b/>{i.name}</>:<><span style={{background:i.color,opacity:i.opacity}}>{i.visibility==='hidden'?<EyeOff size={17}/>:<Sign name={i.icon}/>}</span>{(z>2.88||i.owner)&&<small>{i.name}</small>}</>}
+{visible.map(i=>{
+ const [x,y]=pixel(i.points[0]);if(x< -15||y< -80||x>innerWidth+15||y>innerHeight+80)return null
+ if(i.kind==='image'&&selected?.id!==i.id)return null
+ const show=x>15&&y>10&&y<innerHeight-90&&!settings.hidden.includes('Подписи')&&!occupied.some(([u,v])=>Math.abs(u-x)<145&&Math.abs(v-y)<68)
+ occupied.push([x,y])
+ return <button key={i.id} className={'symbol '+(selected?.id===i.id?' selected':'')} style={{left:x,top:y}} onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)} onPointerUp={e=>{if(Math.hypot(e.clientX-x,e.clientY-y)>48)props.move(point(e),i);else choose(i)}} onClick={e=>{if(!e.detail)choose(i)}} title={i.name}>
+ <span style={{background:i.color,opacity:i.opacity}}>{i.visibility==='hidden'?<EyeOff size={17}/>:<Sign name={i.icon}/>}</span>{show&&<small>{i.name}</small>}
  </button>})}</div>
-{props.trace&&<div className="overlay brush" onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);setTrace([map!.getEventCoordinate(e.nativeEvent) as Point])}} onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))setTrace(t=>[...t,map!.getEventCoordinate(e.nativeEvent) as Point].slice(0,1000))}} onPointerUp={()=>{if(trace.length)props.trace!(trace);setTrace([])}}/>}
+{props.ping&&<b className="ping" style={pos(props.ping)}/>}
+{props.trace&&<div className="overlay brush" onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);setTrace([point(e)])}} onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))setTrace(t=>[...t,point(e)].slice(0,1000))}} onPointerUp={()=>{if(trace.length)props.trace!(trace);setTrace([])}}/>}
 <div className="nav">
-<button title="На север" aria-label="На север" className="compass" onClick={()=>v?.animate({rotation:0})}><span style={{transform:'rotate('+rotation+'rad)'}}><b>С</b><i/><i/></span></button>
-<div className="glass vertical"><Btn name="Приблизить" action={()=>delta(.55)}><Plus/></Btn><Btn name="Отдалить" action={()=>delta(-.55)}><Minus/></Btn></div>
+<button title="На север" aria-label="На север" className="compass" onClick={()=>map?.resetNorth()}><span style={{transform:'rotate('+rotation+'deg)'}}><b>С</b><i/><i/></span></button>
+<div className="glass vertical"><Btn name="Приблизить" action={()=>map?.zoomIn()}><Plus/></Btn><Btn name="Отдалить" action={()=>map?.zoomOut()}><Minus/></Btn></div>
 <div className="glass"><Btn name="К Сероцку" action={()=>go(map)}><Crosshair/></Btn></div>
 </div>
 <div className="scale"><div style={{width:step/res}}>{distance(step)}</div><span>{coords[1].toFixed(4)}° N &nbsp; {coords[0].toFixed(4)}° E</span></div>

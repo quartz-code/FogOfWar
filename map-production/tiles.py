@@ -25,3 +25,15 @@ for z in range(14,18):
         path=root/'public/tiles'/str(z)/str(i)
         path.mkdir(parents=True,exist_ok=True)
         cv.imwrite(str(path/f'{j}.webp'),rgba,[cv.IMWRITE_WEBP_QUALITY,94])
+# Terrain-RGB auxiliary tiles. Same pixel-centre convention as the beauty pass.
+with rasterio.open(root/'map-production/render/masks.tif') as src:height=src.read(1)
+step=2*R/32768
+for i in range(int((x+R)/step)-2,int((x+R)/step)+3):
+ for j in range(int((R-y)/step)-2,int((R-y)/step)+3):
+    v,u=np.mgrid[0:256,0:256]+.5
+    e,n=T.transform((i+u/256)*step-R,R-(j+v/256)*step)
+    h=cv.remap(height,np.float32((e-X+550)*2),np.float32((550+Y-n)*2),cv.INTER_LINEAR,borderMode=cv.BORDER_REPLICATE)
+    code=np.int32(100000+h*10)
+    path=root/'public/height/15'/str(i)
+    path.mkdir(parents=True,exist_ok=True)
+    cv.imwrite(str(path/f'{j}.png'),np.uint8(np.stack([code%256,code//256%256,code//65536],2)))
