@@ -1,0 +1,6 @@
+[
+{"path":"assets/aerial_grass_rock_*","author":"Rob Tuytel","url":"https://polyhaven.com/a/aerial_grass_rock","license":"CC0","use":"grass, displacement bump and roughness"},
+{"path":"assets/aerial_ground_rock_*","author":"Rob Tuytel","url":"https://polyhaven.com/a/aerial_ground_rock","license":"CC0","use":"tracks, fields"},
+{"path":"assets/forest_ground_04_*","author":"Rob Tuytel, Rico Cilliers","url":"https://polyhaven.com/a/forest_ground_04","license":"CC0","use":"woodland floor"},
+{"path":"blender/scene.py","author":"Quartz Studio","license":"project","use":"farmsteads, fences, tree meshes"}
+]
