@@ -1,5 +1,5 @@
 from .data import *
-import asyncio, io, base64
+import io, base64
 from fastapi import FastAPI, WebSocket, Request, Response, HTTPException, UploadFile
 from fastapi.staticfiles import StaticFiles
 from aiogram.utils.web_app import safe_parse_webapp_init_data
@@ -34,7 +34,9 @@ async def guard(req: Request, next):
     except ValueError:
         return Response(status_code=422)
     r.headers["Cache-Control"] = (
-        "public,max-age=86400" if req.url.path.startswith("/tiles/") else "no-store"
+        "public,max-age=86400"
+        if req.url.path.startswith(("/tiles/", "/height/"))
+        else "no-store"
     )
     r.headers["X-Content-Type-Options"] = "nosniff"
     return r
@@ -55,6 +57,7 @@ def user(req, c, d, admin=False):
 
 def session(c, d, u, r):
     check(u in d["users"])
+    sql(c, "DELETE FROM sessions WHERE expires<?", int(time.time()))
     token = secrets.token_urlsafe(36)
     sql(
         c, "INSERT INTO sessions VALUES(?,?,?)", key(token), u, int(time.time()) + 86400
@@ -94,11 +97,14 @@ def marks(d, u, admin):
     ]
 
 
-@app.get('/api/signed')
+@app.get("/api/signed")
 def signed(req: Request):
     try:
-        with db() as (c,d):return bool(user(req,c,d))
-    except HTTPException:return False
+        with db() as (c, d):
+            return bool(user(req, c, d))
+    except HTTPException:
+        return False
+
 
 @app.get("/api/state")
 def state(req: Request, edit: bool = False, preview: str = ""):
@@ -110,7 +116,11 @@ def state(req: Request, edit: bool = False, preview: str = ""):
             me=u,
             master=master,
             world=w if master and not preview else project(w, preview or u),
-            marks=marks(d, preview or u, master and not preview),
+            marks=[
+                m
+                for m in marks(d, preview or u, master and not preview)
+                if not preview or m["visibility"] == "public"
+            ],
             rev=d["rev"],
             now=time.time(),
             pending=bool(d["draft"]) if master else False,
@@ -129,7 +139,12 @@ def state(req: Request, edit: bool = False, preview: str = ""):
 async def broadcast(event):
     for ws in list(clients):
         try:
+            with db() as (c, d):
+                user(ws, c, d)
             await ws.send_json(event)
+        except HTTPException:
+            clients.pop(ws, None)
+            await ws.close(code=1008)
         except Exception:
             clients.pop(ws, None)
 
@@ -195,6 +210,8 @@ async def edit(req: Request, b: dict):
             json.dumps(snap),
         )
         d["rev"] += 1
+        if action == "publish" and d["live"]["notify"] and b.get("announce"):
+            d["announcement"] = time.time()
     if action in ("publish", "access"):
         await broadcast({"refresh": True})
     return d["rev"]
@@ -234,7 +251,10 @@ async def ping(req: Request, p: Point):
 def upload(req: Request, file: UploadFile):
     with db() as (c, d):
         user(req, c, d, True)
-        im = Image.open(file.file, formats=["JPEG", "PNG", "WEBP"])
+        try:
+            im = Image.open(file.file, formats=["JPEG", "PNG", "WEBP"])
+        except (OSError, Image.DecompressionBombError):
+            raise HTTPException(422, "Недопустимый формат")
         check(im.width * im.height < 16000000, 413)
         im.thumbnail((1800, 1800))
         buf = io.BytesIO()

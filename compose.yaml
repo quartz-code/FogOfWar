@@ -18,6 +18,7 @@ services:
       BOT_TOKEN: ${BOT_TOKEN:-}
       PUBLIC_URL: ${PUBLIC_URL:-}
       BOT_NAME: ${BOT_NAME:-}
+      NOTIFY_CHAT_ID: ${NOTIFY_CHAT_ID:-}
     depends_on:
       db:
         condition: service_healthy

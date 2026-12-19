@@ -5,4 +5,4 @@ node_modules
 docs
 *.db*
 map-production
-__pycache__
+**/__pycache__
