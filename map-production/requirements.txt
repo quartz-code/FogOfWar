@@ -1,0 +1,7 @@
+numpy==2.3.5
+scipy==1.17.0
+opencv-python-headless==5.1.0.95
+rasterio==1.5.2
+geopandas==1.2.1
+shapely==2.2.0
+pyproj==3.8.0
