@@ -15,6 +15,6 @@
 { "type": "Feature", "properties": { "name": "Wieliszew", "source": "GeoNames PL CC BY 4.0", "period": "modern" }, "geometry": { "type": "Point", "coordinates": [ 20.96827, 52.4513 ] } },
 { "type": "Feature", "properties": { "name": "Popowo", "source": "GeoNames PL CC BY 4.0", "period": "modern" }, "geometry": { "type": "Point", "coordinates": [ 21.18333, 52.53333 ] } },
 { "type": "Feature", "properties": { "name": "Somianka", "source": "GeoNames PL CC BY 4.0", "period": "modern" }, "geometry": { "type": "Point", "coordinates": [ 21.29339, 52.56091 ] } },
-{ "type": "Feature", "properties": { "name": "Klusek", "source": "Serock 2022 p249", "period": "1944 location unresolved" }, "geometry": null }
+{ "type": "Feature", "properties": { "name": "Klusek", "source": "WIG P38 S32", "period": "1936 approximate" }, "geometry": { "type": "Point", "coordinates": [ 21.072, 52.5515 ] } }
 ]
 }
