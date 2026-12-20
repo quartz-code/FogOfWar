@@ -27,7 +27,7 @@ for z in [19] if os.getenv("ONLY_DETAIL") else range(14, 20):
     base = cv.GaussianBlur(a, (0, 0), sigma) if sigma > 0.57 else a
     half = 850
     if z == 19:
-        if detail is None or len(detail) < 2048:
+        if detail is None:
             continue
         U, V = Transformer.from_crs(32634, 3857, always_xy=True).transform(
             X + cx, Y + cy
