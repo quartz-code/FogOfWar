@@ -1,0 +1,20 @@
+{
+"type": "FeatureCollection",
+"name": "towns",
+"crs": { "type": "name", "properties": { "name": "urn:ogc:def:crs:OGC:1.3:CRS84" } },
+"features": [
+{ "type": "Feature", "properties": { "name": "Serock", "source": "GeoNames PL CC BY 4.0", "period": "modern" }, "geometry": { "type": "Point", "coordinates": [ 21.0691, 52.51036 ] } },
+{ "type": "Feature", "properties": { "name": "Wierzbica", "source": "GeoNames PL CC BY 4.0", "period": "modern" }, "geometry": { "type": "Point", "coordinates": [ 21.07092, 52.54014 ] } },
+{ "type": "Feature", "properties": { "name": "Karniewek", "source": "GeoNames PL CC BY 4.0", "period": "modern" }, "geometry": { "type": "Point", "coordinates": [ 21.12056, 52.59509 ] } },
+{ "type": "Feature", "properties": { "name": "Pobyłkowo Małe", "source": "GeoNames PL CC BY 4.0", "period": "modern" }, "geometry": { "type": "Point", "coordinates": [ 21.03568, 52.55451 ] } },
+{ "type": "Feature", "properties": { "name": "Pobyłkowo Duże", "source": "GeoNames PL CC BY 4.0", "period": "modern" }, "geometry": { "type": "Point", "coordinates": [ 21.01874, 52.55532 ] } },
+{ "type": "Feature", "properties": { "name": "Wola Kiełpińska", "source": "GeoNames PL CC BY 4.0", "period": "modern" }, "geometry": { "type": "Point", "coordinates": [ 20.99145, 52.49738 ] } },
+{ "type": "Feature", "properties": { "name": "Dębe", "source": "GeoNames PL CC BY 4.0", "period": "modern" }, "geometry": { "type": "Point", "coordinates": [ 20.92286, 52.49428 ] } },
+{ "type": "Feature", "properties": { "name": "Izbica", "source": "GeoNames PL CC BY 4.0", "period": "modern" }, "geometry": { "type": "Point", "coordinates": [ 20.94878, 52.49036 ] } },
+{ "type": "Feature", "properties": { "name": "Zegrze", "source": "GeoNames PL CC BY 4.0", "period": "modern" }, "geometry": { "type": "Point", "coordinates": [ 21.03624, 52.46291 ] } },
+{ "type": "Feature", "properties": { "name": "Wieliszew", "source": "GeoNames PL CC BY 4.0", "period": "modern" }, "geometry": { "type": "Point", "coordinates": [ 20.96827, 52.4513 ] } },
+{ "type": "Feature", "properties": { "name": "Popowo", "source": "GeoNames PL CC BY 4.0", "period": "modern" }, "geometry": { "type": "Point", "coordinates": [ 21.18333, 52.53333 ] } },
+{ "type": "Feature", "properties": { "name": "Somianka", "source": "GeoNames PL CC BY 4.0", "period": "modern" }, "geometry": { "type": "Point", "coordinates": [ 21.29339, 52.56091 ] } },
+{ "type": "Feature", "properties": { "name": "Klusek", "source": "Serock 2022 p249", "period": "1944 location unresolved" }, "geometry": null }
+]
+}

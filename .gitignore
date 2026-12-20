@@ -13,3 +13,4 @@ map-production/render/
 *.npy
 *.tif
 *.webm
+map-production/work/
