@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import areas from './areas.json'
 import SunCalc from 'suncalc'
 import { center, metres, type Settings, type Weather, type World } from './model'
 import type { Map } from 'maplibre-gl'
@@ -83,11 +84,13 @@ const noise = () => {
   return c
 }
 export function Sky({
+  area,
   map,
   w,
   settings,
   light,
 }: {
+  area: keyof typeof areas
   map?: Map
   w: World
   settings: Settings
@@ -111,22 +114,40 @@ export function Sky({
     const low =
       settings.quality === 'Низкое' ||
       (settings.quality === 'Авто' && navigator.hardwareConcurrency <= 4)
-    function draw(t: number) {
-      if (settings.animate && fx) token = requestAnimationFrame(draw)
-      if (t && t - last < (low ? 64 : 33)) return
-      last = t
-      const width = Math.round(innerWidth * (low ? 0.55 : 0.82)),
-        height = Math.round(innerHeight * (low ? 0.55 : 0.82))
-      if (c.width !== width || c.height !== height) {
-        c.width = width
-        c.height = height
+    const layer = document.createElement('canvas'),
+      ctx = layer.getContext('2d')!
+    const relief = document.createElement('canvas'),
+      wet = document.createElement('canvas')
+    const masks = new Image()
+    masks.onload = () => {
+      for (const field of [relief, wet]) {
+        field.width = field.height = masks.width
+        const m = field.getContext('2d')!
+        m.drawImage(masks, 0, 0)
+        const image = m.getImageData(0, 0, field.width, field.height),
+          d = image.data
+        for (let i = 0; i < d.length; i += 4) {
+          const valley = d[i],
+            road = d[i + 1],
+            water = d[i + 2]
+          d[i + 3] = field === wet ? road * 0.86 + water * 0.38 : valley * 0.72 + water * 0.25
+          d[i] = field === wet ? 39 : 223
+          d[i + 1] = field === wet ? 32 : 230
+          d[i + 2] = field === wet ? 26 : 226
+        }
+        m.putImageData(image, 0, 0)
       }
+      draw(0)
+    }
+    masks.src = '/landscape/' + area + '/mask.png'
+    function paint(
+      p: CanvasRenderingContext2D,
+      local: Weather,
+      t: number,
+      width: number,
+      height: number,
+    ) {
       p.clearRect(0, 0, width, height)
-      if (!fx) return
-      const local =
-        w.zones.findLast(
-          (z) => metres(map!.getCenter().toArray() as [number, number], z.point) < z.radius,
-        )?.weather || weather
       const factor =
         settings.animate && local.transition
           ? Math.min(1, Math.max(0, (t - start) / (1000 * local.transition)))
@@ -134,16 +155,39 @@ export function Sky({
       const current = { ...local }
       for (const k of ['rain', 'wind', 'direction', 'cloud', 'mist'] as const)
         current[k] = from[k] + (local[k] - from[k]) * factor
-      previous.current = current
+      if (local === weather) previous.current = current
       const { rain, wind, direction, mist, cloud, kind } = current
       const a = (direction * Math.PI) / 180
       const vel = (wind * t) / 900
+      const origin = map!.project(areas[area].center as [number, number])
+      const scale = width / innerWidth
+      if (masks.complete && masks.naturalWidth) {
+        p.save()
+        p.translate(origin.x * scale, origin.y * scale)
+        p.rotate((-map!.getBearing() * Math.PI) / 180)
+        const size = (1100 * scale * 2 ** map!.getZoom()) / 47700
+        if (rain) {
+          p.globalAlpha = fx * rain * 0.006
+          p.drawImage(wet, -size / 2, -size / 2, size, size)
+        }
+        if (mist) {
+          p.globalAlpha = fx * mist * 0.005
+          p.drawImage(relief, -size / 2, -size / 2, size, size)
+        }
+        p.restore()
+      }
+      p.globalAlpha = fx * Math.min(0.31, rain * 0.002 + cloud * 0.0004)
+      p.fillStyle = '#182328'
+      p.fillRect(0, 0, width, height)
+      p.globalAlpha = fx * Math.min(0.27, 100 / (Math.max(1, local.sight) + 350))
+      p.fillStyle = '#dddeda'
+      p.fillRect(0, 0, width, height)
       for (let j = 0; j < 3; j++) {
-        p.globalAlpha = Math.min(0.92, fx * (j ? mist * 0.008 : cloud * 0.003))
+        p.globalAlpha = Math.min(0.92, fx * (j ? mist * 0.0065 : cloud * 0.003))
         p.filter = j ? 'none' : 'brightness(20%)'
         const size = width * (1.9 - j * 0.42)
-        const dx = Math.cos(a) * vel * (j + 1),
-          dy = Math.sin(a) * vel * (j + 1)
+        const dx = origin.x * scale + Math.cos(a) * vel * (j + 1),
+          dy = origin.y * scale + Math.sin(a) * vel * (j + 1)
         for (let x = (dx % size) - size; x < width; x += size)
           for (let y = (dy % size) - size; y < height; y += size) p.drawImage(n, x, y, size, size)
       }
@@ -156,11 +200,11 @@ export function Sky({
           const dx = wind * 0.02 * Math.cos(a)
           const x = (width + i * 753.55 + ((dx * t * speed) % width)) % width,
             y = (i * 144.1 + t * speed * (snow ? 0.058 : 0.68)) % height
-          p.globalAlpha = fx * speed * (snow ? 0.76 : 0.33)
+          p.globalAlpha = fx * speed * (snow ? 0.76 : 0.2)
           p.lineWidth = snow ? speed * 3 : 1
           p.beginPath()
           p.moveTo(x, y)
-          p.lineTo(x + dx * 18, y + (snow ? 2 : speed * 14))
+          p.lineTo(x + dx * 18, y + (snow ? 2 : speed * 8))
           p.stroke()
         }
         if (kind === 'Гроза' && t % 9200 < 140) {
@@ -170,9 +214,56 @@ export function Sky({
         }
       }
     }
+    function draw(t: number) {
+      if (t && settings.animate && fx) token = requestAnimationFrame(draw)
+      if (t && t - last < (low ? 66 : 34)) return
+      last = t
+      const width = Math.round(innerWidth * (low ? 0.48 : 0.76)),
+        height = Math.round(innerHeight * (low ? 0.48 : 0.76))
+      if (c.width !== width || c.height !== height) {
+        c.width = layer.width = width
+        c.height = layer.height = height
+      }
+      if (!fx) {
+        p.clearRect(0, 0, width, height)
+        return
+      }
+      paint(p, weather, t, width, height)
+      for (const z of w.zones) {
+        const at = map!.project(z.point),
+          scale = width / innerWidth
+        const x = at.x * scale,
+          y = at.y * scale,
+          r = ((z.radius * 2 ** map!.getZoom()) / 47700) * scale
+        if (x + r < 0 || y + r < 0 || x - r > width || y - r > height) continue
+        paint(ctx, z.weather, t, width, height)
+        const g = p.createRadialGradient(x, y, 0.58 * r, x, y, r)
+        g.addColorStop(0, 'black')
+        g.addColorStop(1, 'transparent')
+        for (const target of [p, ctx]) {
+          target.save()
+          target.globalAlpha = 1
+          target.globalCompositeOperation = target === p ? 'destination-out' : 'destination-in'
+          target.fillStyle = g
+          target.fillRect(0, 0, width, height)
+          target.restore()
+        }
+        p.save()
+        p.globalAlpha = 1
+        p.drawImage(layer, 0, 0)
+        p.restore()
+      }
+    }
+    const redraw = () => draw(0)
     draw(0)
-    return () => cancelAnimationFrame(token)
-  }, [map, weather, w.zones, settings])
+    if (settings.animate && fx) token = requestAnimationFrame(draw)
+    else map.on('move', redraw)
+    return () => {
+      masks.onload = null
+      map.off('move', redraw)
+      cancelAnimationFrame(token)
+    }
+  }, [map, area, weather, w.zones, settings])
   useEffect(() => {
     if (!map) return
     const apply = () => {
@@ -183,17 +274,23 @@ export function Sky({
         'visibility',
         fx && settings.quality !== 'Низкое' ? 'visible' : 'none',
       )
-      map.setPaintProperty(
-        'terrain',
-        'raster-saturation',
-        -0.45 * night - ((0.16 * weather.rain) / 100) * fx,
-      )
-      map.setPaintProperty('terrain', 'raster-contrast', -0.14 * night + 0.06 * fx)
-      map.setPaintProperty(
-        'terrain',
-        'raster-brightness-max',
-        1 - night * 0.62 - dusk * 0.16 - weather.rain * 0.0016 * fx,
-      )
+      for (const layer of ['terrain', 'fine']) {
+        map.setPaintProperty(
+          layer,
+          'raster-saturation',
+          -0.45 * night - ((0.16 * weather.rain) / 100) * fx,
+        )
+        map.setPaintProperty(
+          layer,
+          'raster-contrast',
+          -0.14 * night + (0.06 - weather.rain * 0.0015) * fx,
+        )
+        map.setPaintProperty(
+          layer,
+          'raster-brightness-max',
+          1 - night * 0.62 - dusk * 0.16 - weather.rain * 0.0016 * fx,
+        )
+      }
     }
     if (map.isStyleLoaded()) apply()
     else map.once('load', apply)

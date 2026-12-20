@@ -35,7 +35,7 @@ async def guard(req: Request, next):
         return Response(status_code=422)
     r.headers["Cache-Control"] = (
         "public,max-age=86400"
-        if req.url.path.startswith(("/tiles/", "/height/"))
+        if req.url.path.startswith(("/tiles/", "/height/", "/landscape/"))
         else "no-store"
     )
     r.headers["X-Content-Type-Options"] = "nosniff"
@@ -112,14 +112,24 @@ def state(req: Request, edit: bool = False, preview: str = ""):
         u = user(req, c, d, edit or bool(preview))
         master = d["users"][u] == "master"
         w = (d["draft"] or d["live"]) if edit else d["live"]
+        sides = d.get("sides", {})
+        side = (
+            preview[1:]
+            if preview in ("@Soviet", "@German")
+            else sides.get(preview or u, "Unknown")
+        )
+        filtered = w if master and not preview else project(w, preview or u, side)
+        if preview == "@clean":
+            filtered = {**filtered, "objects": [], "strokes": [], "fog": False}
         result = dict(
             me=u,
             master=master,
-            world=w if master and not preview else project(w, preview or u),
+            world=filtered,
+            side=side,
             marks=[
                 m
                 for m in marks(d, preview or u, master and not preview)
-                if not preview or m["visibility"] == "public"
+                if preview != "@clean" and (not preview or m["visibility"] == "public")
             ],
             rev=d["rev"],
             now=time.time(),
@@ -128,6 +138,7 @@ def state(req: Request, edit: bool = False, preview: str = ""):
         if master and not preview:
             result.update(
                 users=d["users"],
+                sides=sides,
                 assets=[a[0] for a in c.execute("SELECT id FROM images")],
                 history=c.execute(
                     "SELECT id,uid,stamp,action FROM audit ORDER BY stamp DESC LIMIT 50"
@@ -186,9 +197,23 @@ async def edit(req: Request, b: dict):
             row = sql(c, "SELECT snapshot FROM audit WHERE id=?", b["id"]).fetchone()
             check(row)
             d["draft"] = json.loads(row[0])
+        elif action == "demo":
+            w = World.model_validate(snap).model_dump(mode="json")
+            w["objects"] += [
+                o
+                for o in demonstration()
+                if not any(o["id"] == m["id"] for m in w["objects"])
+            ]
+            d["draft"] = w
         elif action == "access":
             uid = str(b["id"]).strip()
             check(uid and uid != u and b["role"] in ["master", "player", "remove"])
+            side = b.get("side", "Unknown")
+            check(
+                side in ["Soviet", "German", "Civilian", "Neutral", "Unknown"]
+                and not uid.startswith("@")
+            )
+            d.setdefault("sides", {})[uid] = side
             d["codes"] = {k: v for k, v in d["codes"].items() if v != uid}
             sql(c, "DELETE FROM sessions WHERE uid=?", uid)
             if b["role"] == "remove":
@@ -278,12 +303,26 @@ def image(req: Request, id: str):
             d["users"][u] == "master"
             or any(
                 path in o["images"] or path == o["icon"]
-                for o in project(d["live"], u)["objects"]
+                for o in project(d["live"], u, d.get("sides", {}).get(u, "Unknown"))[
+                    "objects"
+                ]
             )
         )
+        if id in ("presenceA", "presenceB"):
+            from pathlib import Path
+
+            return Response(
+                (Path(__file__).parent / "overlays" / (id[-1] + ".webp")).read_bytes(),
+                media_type="image/webp",
+                headers={"Cache-Control": "private, no-store"},
+            )
         row = sql(c, "SELECT body FROM images WHERE id=?", path).fetchone()
         check(row, 404)
-        return Response(base64.b64decode(row[0]), media_type="image/webp")
+        return Response(
+            base64.b64decode(row[0]),
+            media_type="image/webp",
+            headers={"Cache-Control": "private, no-store"},
+        )
 
 
 if os.path.isdir("dist"):

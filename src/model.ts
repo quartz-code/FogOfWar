@@ -1,5 +1,26 @@
 export type Point = [number, number]
+export const sides: Record<string, string> = {
+  Soviet: 'Советская',
+  German: 'Немецкая',
+  Civilian: 'Гражданские',
+  Neutral: 'Нейтральная',
+  Unknown: 'Неизвестно',
+}
+export const levels: Record<string, string> = {
+  unknown: 'Неизвестно',
+  suspected: 'Предположительно',
+  confirmed: 'Подтверждено',
+  outdated: 'Устарело',
+}
 export type Item = {
+  side?: string
+  knowledge?: Record<string, string>
+  intel?: string
+  intelAt?: string
+  source?: string
+  condition?: string
+  variants?: Record<string, string>
+
   id: string
   name: string
   alt?: string
@@ -38,6 +59,7 @@ export type World = {
   title: string
   objects: Item[]
   layers: string[]
+  fogMode?: string
   fog: boolean
   shade: boolean
   strokes: { points: Point[]; radius: number; closed: boolean; hide: boolean; audience?: string[] }[]
@@ -49,6 +71,8 @@ export type World = {
   notify: boolean
 }
 export type State = {
+  sides: Record<string, string>
+  side: string
   me: string
   master: boolean
   world: World

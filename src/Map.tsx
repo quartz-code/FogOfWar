@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Map } from 'maplibre-gl'
+import { LngLat, Map } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import site from '../site.json'
+import areas from './areas.json'
 import {
   Crosshair,
   Minus,
@@ -81,6 +81,7 @@ export function go(m: Map | undefined, p = center) {
   m?.easeTo({ center: p, zoom: p === center ? 15.25 : 16.55, bearing: 0 })
 }
 type Props = {
+  area: keyof typeof areas
   world: World
   items: Item[]
   settings: Settings
@@ -96,6 +97,7 @@ type Props = {
   move: (p: Point, i: Item) => void
 }
 export function Atlas(props: Props) {
+  const site = areas[props.area]
   const base = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<Map>()
   const [frame, setFrame] = useState(0)
@@ -105,11 +107,11 @@ export function Atlas(props: Props) {
     const saved = JSON.parse(localStorage.camera || 'null')
     const m = new Map({
       container: base.current!,
-      center,
+      center: site.center as Point,
       zoom: 15.25,
       ...saved,
       maxBounds: site.bounds as [Point, Point],
-      maxZoom: 17,
+      maxZoom: 18.72,
       minZoom: 14,
       maxPitch: 0,
       attributionControl: false,
@@ -118,15 +120,23 @@ export function Atlas(props: Props) {
         sources: {
           land: {
             type: 'raster',
-            tiles: [location.origin + '/tiles/{z}/{x}/{y}.webp'],
+            tiles: [location.origin + '/landscape/' + props.area + '/{z}/{x}/{y}.webp'],
             tileSize: 512,
             minzoom: 14,
-            maxzoom: 17,
+            maxzoom: 18,
+          },
+          fine: {
+            type: 'raster',
+            tiles: [location.origin + '/landscape/' + props.area + '/{z}/{x}/{y}.webp'],
+            tileSize: 512,
+            minzoom: 19,
+            maxzoom: 19,
+            bounds: site.fine as [number, number, number, number],
           },
           height: {
             type: 'raster-dem',
             encoding: 'mapbox',
-            tiles: [location.origin + '/height/{z}/{x}/{y}.png'],
+            tiles: [location.origin + '/landscape/' + props.area + '/{z}/{x}/{y}.png'],
             tileSize: 256,
             minzoom: 15,
             maxzoom: 15,
@@ -134,6 +144,13 @@ export function Atlas(props: Props) {
         },
         layers: [
           { id: 'terrain', type: 'raster', source: 'land', paint: { 'raster-fade-duration': 160 } },
+          {
+            id: 'fine',
+            type: 'raster',
+            source: 'fine',
+            minzoom: 18.5,
+            paint: { 'raster-fade-duration': 180 },
+          },
           {
             id: 'ridges',
             type: 'hillshade',
@@ -145,6 +162,9 @@ export function Atlas(props: Props) {
     })
     m.on('move', () => setFrame((i) => i + 1))
     m.on('moveend', () => {
+      const inside = m.getCenter().distanceTo(LngLat.convert(site.detail as Point)) < 125
+      const limit = inside ? 18.72 : 17.85
+      if (m.getMaxZoom() !== limit) m.setMaxZoom(limit)
       localStorage.camera = JSON.stringify({
         center: m.getCenter(),
         zoom: m.getZoom(),
@@ -176,13 +196,32 @@ export function Atlas(props: Props) {
     c.width = innerWidth
     c.height = innerHeight
     const ctx = c.getContext('2d')!
-    ctx.fillStyle = '#192124'
+    const stale = world.fogMode === 'stale'
+    const texture = document.createElement('canvas')
+    texture.width = texture.height = 256
+    const ink = texture.getContext('2d')!,
+      data = ink.createImageData(256, 256)
+    for (let i = 0; i < data.data.length; i += 4) {
+      const x = (((i / 4) % 256) * Math.PI) / 128,
+        y = (Math.floor(i / 1024) * Math.PI) / 128
+      const m =
+        Math.sin(x + Math.sin(2 * y)) * 18 +
+        Math.cos(2 * y + Math.cos(x * 3)) * 14 +
+        Math.cos(5 * x - 4 * y) * 7
+      data.data.set([134 + m, 144 + m, 146 + m, stale ? 94 + m * 0.45 : 226 + m * 0.49], i)
+    }
+    ink.putImageData(data, 0, 0)
+    const pattern = ctx.createPattern(texture, 'repeat')!
+    const pt = map.project(site.center as Point)
+    pattern.setTransform(new DOMMatrix().translate(pt.x, pt.y).rotate(rotation).scale(1.7))
+    ctx.fillStyle = pattern
     if (world.shade) ctx.fillRect(0, 0, c.width, c.height)
     for (const s of world.strokes) {
       ctx.globalCompositeOperation = s.hide ? 'source-over' : 'destination-out'
       ctx.lineWidth = (s.radius * 2) / res
       ctx.lineJoin = ctx.lineCap = 'round'
-      ctx.strokeStyle = '#192124'
+      ctx.strokeStyle = s.hide ? pattern : 'black'
+      ctx.fillStyle = ctx.strokeStyle
       ctx.beginPath()
       s.points.forEach((p, i) => {
         const [x, y] = pixel(p)
@@ -223,7 +262,7 @@ export function Atlas(props: Props) {
               width={(i.radius * 2) / res}
               height={(i.radius * 2) / res}
               transform={'rotate(' + ((i.angle || 0) + rotation) + ' ' + cx + ' ' + cy + ')'}
-              href={i.images?.[0]}
+              href={i.variants?.[i.condition || ''] || i.images?.[0]}
             />
           ) : i.kind !== 'point' ? (
             <polyline
@@ -266,7 +305,7 @@ export function Atlas(props: Props) {
               <feDisplacementMap
                 in="SourceGraphic"
                 in2="cloud"
-                scale="38"
+                scale="76"
                 xChannelSelector="R"
                 yChannelSelector="G"
               />
@@ -274,8 +313,12 @@ export function Atlas(props: Props) {
           </svg>
           <canvas
             ref={fog}
-            className="overlay fog"
-            style={{ filter: settings.quality === 'Высокое' ? 'url(#feather) blur(8px)' : undefined }}
+            className={
+              'overlay fog ' +
+              (world.fogMode === 'stale' ? 'stale' : '') +
+              (settings.animate ? ' drift' : '')
+            }
+            style={{ filter: settings.quality !== 'Низкое' ? 'url(#feather) blur(9px)' : 'blur(13px)' }}
           />
         </>
       )}
@@ -284,6 +327,18 @@ export function Atlas(props: Props) {
           const [x, y] = pixel(i.points[0])
           if (x < -15 || y < -80 || x > innerWidth + 15 || y > innerHeight + 80) return null
           if (i.kind === 'image' && selected?.id !== i.id) return null
+          const zoom = map?.getZoom() || 15
+          if (i.category === 'Военный объект' && i.kind === 'point' && zoom > 17.15) return null
+          const geographic =
+            ['Хутор', 'Деревня', 'Город', 'Лес', 'Река', 'Водоём'].includes(i.category) && !i.owner
+          if (
+            geographic &&
+            (settings.hidden.includes('Подписи') ||
+              zoom > 17.55 ||
+              (i.category === 'Лес' && zoom < 15.15) ||
+              occupied.some(([u, v]) => Math.abs(u - x) < 159 && Math.abs(v - y) < 56))
+          )
+            return null
           const show =
             x > 15 &&
             y > 10 &&
@@ -294,8 +349,21 @@ export function Atlas(props: Props) {
           return (
             <button
               key={i.id}
-              className={'symbol ' + (selected?.id === i.id ? ' selected' : '')}
-              style={{ left: x, top: y }}
+              className={
+                'symbol ' +
+                (geographic ? 'geo ' + i.category : i.owner ? 'personal' : i.side || '') +
+                ' ' +
+                (selected?.id === i.id ? ' selected' : '')
+              }
+              style={{
+                left: x,
+                top: y,
+                transform: geographic
+                  ? 'translate(-50%,-50%) rotate(' +
+                    (rotation + (i.category === 'Река' ? -78 : 0)) +
+                    'deg)'
+                  : undefined,
+              }}
               onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
               onPointerUp={(e) => {
                 if (Math.hypot(e.clientX - x, e.clientY - y) > 48) props.move(point(e), i)
@@ -306,10 +374,16 @@ export function Atlas(props: Props) {
               }}
               title={i.name}
             >
-              <span style={{ background: i.color, opacity: i.opacity }}>
-                {i.visibility === 'hidden' ? <EyeOff size={17} /> : <Sign name={i.icon} />}
-              </span>
-              {show && <small>{i.name}</small>}
+              {geographic ? (
+                i.name
+              ) : (
+                <>
+                  <span style={{ background: i.color, opacity: i.opacity }}>
+                    {i.visibility === 'hidden' ? <EyeOff size={17} /> : <Sign name={i.icon} />}
+                  </span>
+                  {show && <small>{i.name}</small>}
+                </>
+              )}
             </button>
           )
         })}
@@ -354,7 +428,10 @@ export function Atlas(props: Props) {
           </Btn>
         </div>
         <div className="glass">
-          <Btn name="К Сероцку" action={() => go(map)}>
+          <Btn
+            name="К Сероцку"
+            action={() => map?.easeTo({ center: site.center as Point, zoom: 15.25, bearing: 0 })}
+          >
             <Crosshair />
           </Btn>
         </div>

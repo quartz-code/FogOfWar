@@ -38,7 +38,19 @@ Point = tuple[
 ]
 
 
+Side = Literal["Soviet", "German", "Neutral", "Civilian", "Unknown"]
+Intel = Literal["unknown", "suspected", "confirmed", "outdated"]
+
+
 class Item(Model):
+    side: Side = "Civilian"
+    knowledge: dict[Side, Intel] = {}
+    intel: Intel = "confirmed"
+    intelAt: str = ""
+    source: str = ""
+    variants: dict[str, str] = {}
+    condition: str = ""
+
     id: str = Field(min_length=1, max_length=100)
     name: str = Field(min_length=1, max_length=100)
     category: str = "Ориентир"
@@ -76,6 +88,8 @@ class Zone(Model):
 
 
 class World(Model):
+    fogMode: Literal["unexplored", "stale"] = "unexplored"
+
     title: str = "Туман Войны"
     clock: Clock = Clock()
     weather: Weather = Weather()
@@ -108,21 +122,21 @@ class World(Model):
                 ),
                 (
                     "Нарев",
-                    [21.0719, 52.4987],
+                    [21.07445, 52.4987],
                     "river",
                     "Река",
                     "Участок исторической поймы. Береговая линия до строительства плотины показана приблизительно.",
                 ),
                 (
                     "Развилка",
-                    [21.0636, 52.4985],
+                    [21.0653, 52.49755],
                     "flag",
                     "Дорога",
                     "Полевой проезд ведёт на восток к реке.",
                 ),
                 (
                     "Прибрежная роща",
-                    [21.0694, 52.4958],
+                    [21.0704, 52.4958],
                     "forest",
                     "Лес",
                     "Смешанный лес на склоне над поймой.",
@@ -143,16 +157,78 @@ def key(secret):
     return hashlib.sha256(secret.encode()).hexdigest()
 
 
+def demonstration():
+    objects = [
+        Item(
+            id="villageA",
+            name="Побылково-Мале",
+            category="Деревня",
+            points=[(21.0374, 52.5556)],
+            icon="house",
+            layer="Поселения",
+            alt="Pobyłkowo Małe",
+        ),
+        Item(
+            id="villageB",
+            name="Каролино",
+            category="Деревня",
+            points=[(21.0267, 52.5095)],
+            icon="house",
+            layer="Поселения",
+            alt="Karolino",
+        ),
+    ]
+    for code, side, p, n in [
+        ("A", "Soviet", (21.03813269, 52.554437), "Санитарная стоянка"),
+        ("B", "German", (21.02725048, 52.508509), "Обоз у дороги"),
+    ]:
+        knowledge = {
+            k: "unknown" for k in ["Soviet", "German", "Civilian", "Neutral", "Unknown"]
+        }
+        knowledge[side] = "confirmed"
+        common = dict(
+            points=[p],
+            side=side,
+            knowledge=knowledge,
+            category="Военный объект",
+            source="Художественная реконструкция",
+            intelAt="1944-10-19T10:30",
+            description="Условная сцена, принадлежность конкретному подразделению не задана.",
+        )
+        objects.extend(
+            [
+                Item(
+                    id="art" + code,
+                    kind="image",
+                    name=n + " · вид",
+                    radius=21,
+                    images=["/api/image/presence" + code],
+                    **common,
+                ),
+                Item(
+                    id="place" + code,
+                    name=n,
+                    icon="med" if code == "A" else "store",
+                    **common,
+                ),
+            ]
+        )
+    return [i.model_dump(mode="json") for i in objects]
+
+
 def initial():
     m = os.getenv("MASTER_ID", "admin")
     users = {m: "master"}
     codes = {}
     if os.getenv("MASTER_KEY"):
         codes[key(os.environ["MASTER_KEY"])] = m
+    world = World().model_dump(mode="json")
+    world["objects"] += demonstration()
     return dict(
+        sides={},
         users=users,
         codes=codes,
-        live=World().model_dump(mode="json"),
+        live=world,
         draft=None,
         marks=[],
         rev=0,
@@ -211,7 +287,33 @@ def db(write=False):
         c.close()
 
 
-def project(w, u):
+def covered(w, u, p):
+    hidden = w["shade"]
+    for stroke in w["strokes"]:
+        if stroke["audience"] and u not in stroke["audience"]:
+            continue
+        coords = [
+            ((x - p[0]) * 67900, (y - p[1]) * 111250) for x, y in stroke["points"]
+        ]
+        hit = False
+        for (x, y), (a, b) in zip(
+            coords, coords[1:] + ([coords[0]] if stroke["closed"] else [coords[-1]])
+        ):
+            if stroke["closed"]:
+                if (y > 0) != (b > 0) and x - y * (a - x) / (b - y) > 0:
+                    hit = not hit
+            else:
+                dx, dy = a - x, b - y
+                t = max(0, min(1, -(x * dx + y * dy) / (dx * dx + dy * dy or 1)))
+                if math.hypot(x + t * dx, y + t * dy) <= stroke["radius"]:
+                    hit = True
+        if hit:
+            hidden = stroke["hide"]
+    return hidden
+
+
+def project(w, u, side="Unknown"):
+
     a = {
         **w,
         "objects": [],
@@ -230,17 +332,43 @@ def project(w, u):
             and u not in o["audience"]
         ):
             continue
-        if o["visibility"] == "approx":
+        status = o.get("knowledge", {}).get(
+            side,
+            "unknown"
+            if o.get("side") in ("German", "Soviet")
+            else o.get("intel", "confirmed"),
+        )
+        if status == "unknown":
+            continue
+        if (
+            w["fog"]
+            and w.get("fogMode") == "stale"
+            and status != "confirmed"
+            and covered(w, u, o["points"][0])
+        ):
+            continue
+        o = {**o, "intel": status}
+        if o.get("condition") in o.get("variants", {}):
+            o["images"] = [o["variants"][o["condition"]]]
+        if o["visibility"] == "approx" or status in ("suspected", "outdated"):
             x, y = o["points"][0]
             o = Item(
-                id="area-" + str(i),
-                name="Неизвестный объект",
+                id="area-" + key(str(i) + str(o["id"]))[:16],
+                intel=status,
+                side="Unknown",
+                name="Устаревшие сведения"
+                if status == "outdated"
+                else "Неизвестный объект",
                 points=[[round(x, 3), round(y, 3)]],
                 kind="circle",
                 radius=75,
                 icon="unknown",
             ).model_dump(mode="json")
         a["objects"].append(
-            {k: v for k, v in o.items() if k not in ("notes", "audience")}
+            {
+                k: v
+                for k, v in o.items()
+                if k not in ("notes", "audience", "knowledge", "variants")
+            }
         )
     return a

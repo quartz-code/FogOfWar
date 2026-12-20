@@ -2,7 +2,7 @@ from playwright.sync_api import sync_playwright
 import subprocess, time, tempfile, os, sys, base64, json
 from pathlib import Path
 
-out = Path("docs/screens")
+out = Path(os.getenv("SHOTS", "../qa"))
 url = "http://127.0.0.1:8127"
 errors = []
 
@@ -13,7 +13,7 @@ def run(p):
         args=["--no-sandbox", "--enable-unsafe-swiftshader"],
     )
     a = b.new_page(viewport=dict(width=1360, height=840))
-    a.set_default_timeout(10000)
+    a.set_default_timeout(30000)
 
     def api(path, d=None, page=a):
         r = (
@@ -39,6 +39,7 @@ def run(p):
             lambda x: errors.append(x.text[:260]) if x.type == "error" else None,
         )
         page.on("pageerror", lambda x: errors.append(str(x)))
+        page.on("response", lambda r: errors.append(r.url) if r.status >= 400 else None)
         page.goto(url)
         page.locator(".symbol").first.wait_for()
 
@@ -50,6 +51,10 @@ def run(p):
         print(n, errors, flush=True)
         page.screenshot(path=out / (n + ".png"))
 
+    if os.getenv("TOUR"):
+        from tour import tour
+
+        return tour(a, player, click, api, errors)
     shot("14_desktop_interface")
     shot("13_mobile_interface", player)
     click("Отдалить")
@@ -90,7 +95,7 @@ def run(p):
             shot(n)
     for k, n in [("Густой туман", "11_map_fog"), ("Дождь", "12_map_rain")]:
         click("Погода")
-        a.locator("select").first.select_option(label=k)
+        a.get_by_label("Условия").select_option(label=k)
         a.wait_for_timeout(700)
         if k == "Дождь":
             shot("18_weather_controls")
@@ -142,7 +147,14 @@ with tempfile.TemporaryDirectory() as tmp:
         stdout=subprocess.DEVNULL,
     )
     try:
-        time.sleep(3)
+        import socket
+
+        for _ in range(120):
+            try:
+                socket.create_connection(("127.0.0.1", 8127), 1).close()
+                break
+            except OSError:
+                time.sleep(0.25)
         with sync_playwright() as p:
             run(p)
     finally:

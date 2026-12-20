@@ -36,6 +36,9 @@ import {
   Pencil,
   MapPinned,
 } from 'lucide-react'
+import areas from './areas.json'
+import { levels, sides } from './model'
+type Area = keyof typeof areas
 import { Atlas, Btn, go, Sign } from './Map'
 import {
   api,
@@ -108,6 +111,21 @@ function download(data: unknown, name: string) {
 const id = () => crypto.randomUUID()
 
 function App() {
+  const [area, switchArea] = useState<Area>(
+    (localStorage.area in areas ? localStorage.area : 'C') as Area,
+  )
+  function jump(k: Area, p?: Point) {
+    localStorage.area = k
+    if (k !== area) {
+      localStorage.camera = JSON.stringify({
+        center: p || areas[k].center,
+        zoom: p ? 16.8 : 15.28,
+        bearing: 0,
+      })
+      switchArea(k)
+    } else if (p) go(map, p)
+    else map?.easeTo({ center: areas[k].center as Point, zoom: 15.28, bearing: 0 })
+  }
   const [s, set] = useState<State>(),
     [map, ready] = useState<Map>(),
     [panel, open] = useState(''),
@@ -136,6 +154,8 @@ function App() {
   const error = (e: Error) => say(e.message)
   const load = async (admin = edit, user = see) => {
     const a: State = await api('state?edit=' + admin + '&preview=' + encodeURIComponent(user))
+    if (!a.master || user)
+      pick((old) => old && [...a.world.objects, ...a.marks].find((i) => i.id === old.id))
     set(a)
     editing(admin)
     preview(user)
@@ -145,7 +165,7 @@ function App() {
     tick(a.now)
   }
   current.current = () => {
-    if (!edit) load().catch(() => ask(true))
+    if (!edit || see) load().catch(() => ask(true))
     else
       api('state?edit=true')
         .then((a) => set((old) => old && { ...old, marks: a.marks }))
@@ -377,7 +397,13 @@ function App() {
         className="entry"
         key={i.id}
         onClick={() => {
-          go(map, i.points[0])
+          const [x, y] = i.points[0]
+          const key = (Object.keys(areas) as Area[]).find((k) => {
+            const [a, b] = areas[k].bounds
+            return x >= a[0] && y >= a[1] && x <= b[0] && y <= b[1]
+          })
+          if (key) jump(key, i.points[0])
+          else say('За пределами подготовленных листов')
           choose(i)
         }}
       >
@@ -428,12 +454,42 @@ function App() {
   return (
     <main className={panel ? 'opened' : ''}>
       <Atlas
+        key={area}
+        area={area}
         {...{ world: w, items, settings, choose, tap, mode, line, ready, ping, move }}
         selected={panel === 'Свойства' || panel === 'Об объекте' ? item : undefined}
         trace={mode === 'brush' ? (p) => stroke(p) : undefined}
       >
-        <Sky map={map} w={w} settings={settings} light={sky} />
+        <Sky area={area} map={map} w={w} settings={settings} light={sky} />
       </Atlas>
+      {!mode && (
+        <div className="location glass">
+          <select
+            aria-label="Участок"
+            value={area}
+            onChange={(e) => {
+              open('')
+              jump(e.target.value as Area)
+            }}
+          >
+            {Object.entries(areas).map(([k, a]) => (
+              <option key={k} value={k}>
+                {k} · {a.title}
+              </option>
+            ))}
+          </select>
+          <Btn
+            name="К дворам"
+            action={() =>
+              map
+                ?.setMaxZoom(18.72)
+                .easeTo({ center: areas[area].detail as Point, zoom: 18.65, duration: 950 })
+            }
+          >
+            <LocateFixed />
+          </Btn>
+        </div>
+      )}
       <header>
         <div className="glass brand">
           <Btn name="Меню" action={() => open('Меню')}>
@@ -456,14 +512,7 @@ function App() {
             <Clock3 />
             <b>{time(sky.date)}</b>
             <span>
-              {sky.date
-                .toLocaleDateString('ru', {
-                  day: 'numeric',
-                  month: 'long',
-                  year: 'numeric',
-                  timeZone: 'UTC',
-                })
-                .replace(' г.', '')}
+              {iso(sky.date).slice(0, 10).split('-').reverse().join('.')}
               <small>
                 {sky.date.toLocaleDateString('ru', { weekday: 'long', timeZone: 'UTC' })} · {sky.phase}
               </small>
@@ -537,7 +586,9 @@ function App() {
       {s.master && !mode && (
         <div className="glass master">
           {see ? (
-            <button onClick={() => load(true, '')}>Выйти из просмотра</button>
+            <button onClick={() => load(true, '')}>
+              {see === '@clean' ? 'География' : sides[see.slice(1)] || see} · Назад
+            </button>
           ) : (
             <button aria-label="Мастер" onClick={() => enter('Мастер')}>
               <SlidersHorizontal />
@@ -617,8 +668,8 @@ function App() {
                 <p>
                   Польша · Мазовия
                   <br />
-                  Южнее Сероцка, правый берег Нарева. Художественная реконструкция участка 1,024 × 1,024
-                  км.
+                  Три экспериментальные территории. Расстановка сторон условна. Художественная
+                  реконструкция участка 1,024 × 1,024 км.
                 </p>
                 {['Поиск', 'Слои', 'Игровое время', 'Погода', 'Настройки'].map((t) => (
                   <button className="entry" key={t} onClick={() => enter(t)}>
@@ -626,7 +677,7 @@ function App() {
                     <ChevronRight />
                   </button>
                 ))}
-                <p>Quartz Studio · FogOfWar v0.1.0</p>
+                <p>Quartz Studio · FogOfWar v0.1.1 · Living Landscape</p>
                 <small>Mapzen · EU-DEM Copernicus · USGS · Poly Haven</small>
               </>
             )}
@@ -730,6 +781,14 @@ function App() {
                 </small>
                 <h3>{item.name}</h3>
                 {item.alt}
+                <p>
+                  {sides[item.side || 'Civilian']} · {levels[item.intel || 'confirmed']}{' '}
+                  {item.intelAt &&
+                    item.intelAt.slice(0, 10).split('-').reverse().join('.') +
+                      ' ' +
+                      item.intelAt.slice(11, 16)}
+                </p>
+                <small>{item.source}</small>
                 {item.images?.map((a) => (
                   <img key={a} width="100%" src={a} />
                 ))}
@@ -800,11 +859,29 @@ function App() {
                       Дата и время
                       <input
                         key={c.date}
-                        type="datetime-local"
-                        defaultValue={iso(sky.date).slice(0, 16)}
+                        type="text"
+                        placeholder="ДД.ММ.ГГГГ ЧЧ:ММ"
+                        defaultValue={
+                          iso(sky.date).slice(0, 10).split('-').reverse().join('.') +
+                          ' ' +
+                          time(sky.date)
+                        }
                         onBlur={(e) => {
-                          if (e.target.value && e.target.value !== iso(sky.date).slice(0, 16))
-                            putClock(new Date(e.target.value + 'Z'))
+                          const field = e.target,
+                            input = field.value.trim()
+                          if (input === field.defaultValue) return
+                          const d = new Date(
+                            input.replace(/^(\d{2})\.(\d{2})\.(\d{4}) (\d{2}:\d{2})$/, '$3-$2-$1T$4Z'),
+                          )
+                          if (
+                            !Number.isFinite(+d) ||
+                            iso(d).slice(0, 10).split('-').reverse().join('.') + ' ' + time(d) !== input
+                          ) {
+                            field.value = field.defaultValue
+                            say('Введите дату в формате 19.10.1944 10:30')
+                            return
+                          }
+                          putClock(d)
                         }}
                       />
                     </label>
@@ -898,6 +975,28 @@ function App() {
             )}
             {admin && edit && (
               <>
+                {panel === 'Мастер' && (
+                  <>
+                    <div className="wrap">
+                      {['Soviet', 'German', 'clean'].map((k) => (
+                        <button
+                          key={k}
+                          onClick={() => {
+                            open('')
+                            load(true, '@' + k)
+                          }}
+                        >
+                          {sides[k] || 'География'}
+                        </button>
+                      ))}
+                    </div>
+                    {!w.objects.some((i) => i.id === 'villageA') && (
+                      <button onClick={() => editWorld('demo')}>
+                        Добавить демонстрационные объекты
+                      </button>
+                    )}
+                  </>
+                )}
                 {panel === 'Мастер' && (
                   <>
                     <small>{s.pending ? 'Черновик сохранён' : 'Кампания опубликована'}</small>
@@ -1004,6 +1103,22 @@ function App() {
                 {panel === sections[3] && (
                   <>
                     <label>
+                      Режим
+                      <select
+                        value={!w.fog ? 'known' : w.fogMode || 'unexplored'}
+                        onChange={(e) =>
+                          update({
+                            fog: e.target.value !== 'known',
+                            fogMode: e.target.value === 'stale' ? 'stale' : 'unexplored',
+                          })
+                        }
+                      >
+                        <option value="known">Известная география</option>
+                        <option value="unexplored">Неизведанная территория</option>
+                        <option value="stale">Устаревшие сведения</option>
+                      </select>
+                    </label>
+                    <label>
                       <input type="checkbox" checked={w.fog} onChange={() => update({ fog: !w.fog })} />{' '}
                       Туман войны
                     </label>
@@ -1030,7 +1145,7 @@ function App() {
                   <>
                     {Object.entries(s.users).map(([id, r]) => (
                       <div className="row" key={id}>
-                        {id} · {r === 'master' ? 'Мастер' : 'Игрок'}
+                        {id} · {r === 'master' ? 'Мастер' : sides[s.sides[id] || 'Unknown']}
                         {id !== s.me && (
                           <button onClick={() => editWorld('access', { id, role: 'remove' })}>
                             Отключить
@@ -1045,6 +1160,15 @@ function App() {
                       }}
                     >
                       <input required name="id" placeholder="Telegram ID или логин" />
+                      <select name="side">
+                        {Object.entries(sides)
+                          .reverse()
+                          .map(([k, n]) => (
+                            <option value={k} key={k}>
+                              {n}
+                            </option>
+                          ))}
+                      </select>
                       <select name="role">
                         <option value="player">Игрок</option>
                         <option value="master">Мастер</option>

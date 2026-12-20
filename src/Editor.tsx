@@ -1,5 +1,6 @@
 import { icons, Sign } from './Map'
 import type { Item, State } from './model'
+import { sides, levels } from './model'
 export const csv = (s: string) =>
   s
     .split(',')
@@ -62,6 +63,84 @@ export function Editor({
       </label>
       {!i.owner && (
         <>
+          <details>
+            <summary>Стороны и сведения</summary>
+            <label>
+              Принадлежность
+              <select
+                value={i.side || 'Civilian'}
+                onChange={(e) =>
+                  put({
+                    side: e.target.value,
+                    knowledge: ['Soviet', 'German'].includes(e.target.value)
+                      ? Object.fromEntries(
+                          Object.keys(sides).map((k) => [
+                            k,
+                            k === e.target.value ? 'confirmed' : 'unknown',
+                          ]),
+                        )
+                      : i.knowledge,
+                  })
+                }
+              >
+                {Object.entries(sides).map(([v, n]) => (
+                  <option key={v} value={v}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {Object.entries(sides).map(([side, n]) => (
+              <label key={side}>
+                {side === 'Unknown' ? 'Без стороны' : n}
+                <select
+                  value={i.knowledge?.[side] || i.intel || 'confirmed'}
+                  onChange={(e) => put({ knowledge: { ...i.knowledge, [side]: e.target.value } })}
+                >
+                  {Object.entries(levels).map(([v, n]) => (
+                    <option key={v} value={v}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+            <label>
+              Источник
+              <input value={i.source || ''} onChange={(e) => put({ source: e.target.value })} />
+            </label>
+            <label>
+              Состояние на
+              <input
+                type="datetime-local"
+                value={i.intelAt || ''}
+                onChange={(e) => put({ intelAt: e.target.value })}
+              />
+            </label>
+          </details>
+          {i.kind === 'image' && (
+            <details>
+              <summary>Варианты состояния</summary>
+              <select value={i.condition || ''} onChange={(e) => put({ condition: e.target.value })}>
+                <option value="">Исходное</option>
+                {Object.keys(i.variants || {}).map((v) => (
+                  <option key={v}>{v}</option>
+                ))}
+              </select>
+              {state.assets.map((a) => (
+                <button
+                  key={a}
+                  onClick={() => {
+                    const name = prompt('Имя состояния')
+                    if (name) put({ variants: { ...i.variants, [name]: a }, condition: name })
+                  }}
+                >
+                  <img width={58} src={a} />
+                  Назначить вариант
+                </button>
+              ))}
+            </details>
+          )}
           <label>
             Категория
             <input
